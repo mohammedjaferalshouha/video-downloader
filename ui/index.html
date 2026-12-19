@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Downloader - v2.0</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- 1. Video URL -->
+    <div class="card">
+        <span class="label">Video URL:</span>
+        <input type="text" id="url-input" class="input-field" placeholder="Paste YouTube, m3u8, Magnet link, or select .torrent" autocomplete="off" spellcheck="false">
+        <button type="button" id="browse-torrent-btn" class="btn" title="Select a local .torrent file">Torrent</button>
+    </div>
+
+    <!-- 2. Referer -->
+    <div class="card">
+        <label class="checkbox-container">
+            <input type="checkbox" id="use-referer">
+            <span>Use Referer</span>
+        </label>
+        <input type="text" id="referer-input" class="input-field" placeholder="Enter Referer URL" disabled autocomplete="off" spellcheck="false">
+    </div>
+
+    <!-- 3. Advanced request options -->
+    <button type="button" id="advanced-toggle" class="advanced-toggle-btn">
+        Advanced request options ▸
+    </button>
+    <div id="advanced-panel" class="advanced-panel">
+        <div class="advanced-row">
+            <label class="checkbox-container">
+                <input type="checkbox" id="use-browser-cookies">
+                <span>Use Browser Cookies</span>
+            </label>
+            <select id="browser-cookies-select" class="select-field">
+                <option value="chrome">chrome</option>
+                <option value="firefox">firefox</option>
+                <option value="edge">edge</option>
+                <option value="opera">opera</option>
+                <option value="brave">brave</option>
+                <option value="vivaldi">vivaldi</option>
+                <option value="chromium">chromium</option>
+            </select>
+        </div>
+        <div class="advanced-row">
+            <label class="checkbox-container">
+                <input type="checkbox" id="use-cookie-file">
+                <span>Use Cookie File</span>
+            </label>
+            <input type="text" id="cookie-file-input" class="input-field" placeholder="Select cookie file" disabled>
+            <button type="button" id="browse-cookie-btn" class="btn" disabled>Browse</button>
+        </div>
+        <div class="advanced-row">
+            <span class="label">Extra Headers:</span>
+            <input type="text" id="custom-headers-input" class="input-field" placeholder="Header1: Value1 | Header2: Value2">
+        </div>
+    </div>
+
+    <!-- 4. Subtitles -->
+    <div id="subtitles-card" class="card" hidden>
+        <div class="subtitles-row">
+            <span class="label">Subtitles:</span>
+            <label class="checkbox-container">
+                <input type="checkbox" id="normal-subs">
+                <span>Normal Subs</span>
+            </label>
+            <label class="checkbox-container">
+                <input type="checkbox" id="auto-subs">
+                <span>AI Auto Subs</span>
+            </label>
+            <label class="checkbox-container">
+                <input type="checkbox" id="embed-subs">
+                <span>Embed into Video</span>
+            </label>
+            <span class="label" style="min-width:auto;">Language:</span>
+            <div class="language-picker-wrap" id="language-picker-wrap">
+                <button type="button" id="language-picker-button" class="select-field language-picker-button" aria-haspopup="listbox" aria-expanded="false">
+                    <span id="language-picker-label">Choose subtitle type</span><span aria-hidden="true">⌄</span>
+                </button>
+                <div id="language-picker-menu" class="language-picker-menu" role="listbox" hidden></div>
+                <select id="sub-lang-select" class="language-picker-source" aria-hidden="true" tabindex="-1">
+                    <option value="">Choose subtitle type</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <!-- 5. Save To & File Name -->
+    <div class="card">
+        <span class="label">Save To:</span>
+        <input type="text" id="folder-input" class="input-field" value="">
+        <button type="button" id="browse-folder-btn" class="btn">Browse</button>
+        <span class="label" style="min-width:auto; margin-left: 10px;">File Name:</span>
+        <input type="text" id="filename-input" class="input-field" placeholder="Optional output name" style="max-width: 250px;">
+    </div>
+
+    <!-- 6. Stats -->
+    <div class="stats-card">
+        <div class="stats-group">
+            <span class="stat-item">Speed: <strong id="stat-speed">--</strong></span>
+            <span class="stat-item">Size: <strong id="stat-size">--</strong></span>
+            <span class="stat-item">ETA: <strong id="stat-eta">--</strong></span>
+            <span id="stat-p2p" class="stat-item stat-p2p" hidden></span>
+        </div>
+        <div class="stats-group">
+            <label class="speed-limit-chip" title="Max download speed (0 or empty = Unlimited full speed, or e.g. 500K, 5M)">
+                <span>DL Limit:</span>
+                <input type="text" id="max-dl-limit-input" class="speed-limit-input" placeholder="Unlimited" autocomplete="off">
+            </label>
+            <label class="speed-limit-chip" title="Max upload speed for P2P/Torrent (0 or empty = Unlimited, or e.g. 100K, 1M)">
+                <span>UL Limit:</span>
+                <input type="text" id="max-ul-limit-input" class="speed-limit-input" placeholder="Unlimited" autocomplete="off">
+            </label>
+            <span class="stat-muted">Overall avg: <span id="stat-avg">--</span></span>
+            <span class="stat-muted">Total time: <span id="stat-time">--</span></span>
+        </div>
+    </div>
+
+    <!-- 7. Progress Bar -->
+    <div class="progress-track">
+        <div id="progress-fill" class="progress-fill"></div>
+    </div>
+
+    <!-- Verify File -->
+    <div id="verify-file-container" class="verify-file-container">
+        <button type="button" id="btn-open-file" class="btn btn-verify" hidden>Open File</button>
+        <button type="button" id="btn-open-location" class="btn btn-verify" hidden>Open File Location</button>
+        <button type="button" id="btn-verify-file" class="btn btn-verify">Verify File</button>
+    </div>
+
+    <!-- 8. Action Buttons -->
+    <div class="action-buttons-grid">
+        <button type="button" id="btn-analyze" class="btn">Analyze</button>
+        <button type="button" id="btn-download" class="btn">Download</button>
+        <button type="button" id="btn-playlist" class="btn">Playlist</button>
+        <button type="button" id="btn-sub" class="btn">Download Subtitle</button>
+        <div class="merge-action-menu">
+            <button type="button" id="merge-action-toggle" class="btn">
+                Merge files
+            </button>
+        </div>
+        <button type="button" id="btn-queue" class="btn">Download Queue (0)</button>
+        <button type="button" id="btn-pause-download" class="btn" disabled>Pause</button>
+        <button type="button" id="btn-cancel" class="btn" disabled>Cancel</button>
+    </div>
+
+    <section id="subtitle-inline-panel" class="card subtitle-inline-panel" hidden>
+        <div class="subtitle-inline-copy">
+            <strong>Direct subtitle link</strong>
+            <span>Paste a direct .srt or .vtt link to download it.</span>
+        </div>
+        <input type="url" id="subtitle-direct-url" class="input-field" placeholder="https://example.com/subtitle.vtt" autocomplete="off" spellcheck="false">
+        <button type="button" id="subtitle-direct-download" class="btn">Download</button>
+        <button type="button" id="subtitle-direct-close" class="btn btn-secondary">Close</button>
+    </section>
+
+    <!-- 9. Video Info and Formats (shown when analyzed) -->
+    <div id="info-formats-card" class="info-formats-card">
+        <div class="info-preview-col" id="info-preview-col">
+            <div class="info-thumbnail-container" id="info-thumbnail-container" title="Click to play live preview">
+                <img id="info-thumbnail-img" src="" alt="Video Preview" class="info-thumbnail-img">
+                <div id="info-thumbnail-placeholder" class="info-thumbnail-placeholder">No Preview Available</div>
+                <div id="web-preview-stage" class="web-preview-stage" hidden>
+                    <video id="web-preview-video" class="web-preview-video" playsinline preload="auto" referrerpolicy="no-referrer"></video>
+                    <audio id="web-preview-audio" preload="auto" referrerpolicy="no-referrer"></audio>
+                    <div id="web-preview-hud" class="web-preview-hud">
+                        <input type="range" id="web-preview-seek" class="web-preview-seek" min="0" max="1000" value="0" aria-label="Seek preview">
+                        <span id="web-preview-time" class="web-preview-time">0:00 / 0:00</span>
+                    </div>
+                </div>
+                <div class="preview-overlay" id="preview-overlay">
+                    <button type="button" id="btn-preview-play" class="preview-btn preview-btn-play" title="Play Live Preview (Space)">▶</button>
+                </div>
+            </div>
+            <div class="preview-active-bar" id="preview-active-bar">
+                <button type="button" id="btn-preview-pause" class="preview-bar-btn" title="Pause / Resume (Space)">⏸ Pause</button>
+                <button type="button" id="btn-preview-mute" class="preview-bar-btn" title="Mute / Unmute (M)">🔇 Mute</button>
+                <button type="button" id="btn-preview-close" class="preview-bar-btn preview-bar-btn-close" title="Close Preview (Esc)">✕ Close</button>
+            </div>
+        </div>
+        <div class="info-details">
+            <div id="info-title">Title: --</div>
+            <div id="info-duration">Duration: --</div>
+            <div id="info-resolution">Resolution: --</div>
+            <div id="info-size">Approx. Size: --</div>
+            <div id="info-format">Format: --</div>
+        </div>
+        <div class="info-formats-controls">
+            <div class="format-block">
+                <label>Video Formats</label>
+                <select id="video-format-select" class="select-field">
+                    <option value="">No formats</option>
+                </select>
+                <button type="button" id="btn-download-video" class="btn">Download Video</button>
+            </div>
+            <div class="format-block">
+                <label>Audio Formats</label>
+                <select id="audio-format-select" class="select-field">
+                    <option value="">No formats</option>
+                </select>
+                <button type="button" id="btn-download-audio" class="btn">Download Audio</button>
+            </div>
+        </div>
+    </div>
+
+    <section id="direct-connections-card" class="direct-connections-card" aria-live="polite" hidden>
+        <div class="direct-connections-header">
+            <span id="direct-connections-title">Parallel Connections Live Breakdown</span>
+            <span id="direct-connections-summary" class="direct-connections-summary"></span>
+        </div>
+        <div id="direct-connections-grid" class="direct-connections-grid"></div>
+    </section>
+
+    <!-- 10. Download Log -->
+    <div class="log-section">
+        <div class="log-header">
+            <span>Download Log:</span>
+            <div class="log-actions">
+                <button type="button" id="btn-save-technical-log" class="btn">Save Technical Log</button>
+                <button type="button" id="btn-save-log" class="btn">Save Log</button>
+                <button type="button" id="btn-clear-all" class="btn">Clear All</button>
+            </div>
+        </div>
+        <div id="log-box" class="log-box"></div>
+    </div>
+
+    <section id="dependency-progress" class="dependency-progress" aria-live="polite" hidden>
+        <div class="dependency-progress-heading">
+            <div class="dependency-progress-copy">
+                <strong id="dependency-progress-title">Preparing</strong>
+                <span id="dependency-progress-message">Working...</span>
+            </div>
+            <span id="dependency-progress-percent" class="dependency-progress-percent"></span>
+        </div>
+        <div id="dependency-progress-track" class="dependency-progress-track">
+            <span id="dependency-progress-fill"></span>
+        </div>
+        <span id="dependency-progress-stall" class="dependency-progress-stall" hidden></span>
+    </section>
+
+    <!-- 11. Bottom Status Bar -->
+    <div class="bottom-status-bar">
+        <span id="status-badge" class="status-badge">Ready</span>
+        <div class="status-right">
+            <button type="button" id="btn-history" class="btn">History</button>
+            <button type="button" id="btn-update" class="btn">Update</button>
+            <span id="dep-badge" class="dep-badge">Dependencies ready</span>
+        </div>
+    </div>
+
+    <section id="manager-view" class="manager-view" aria-live="polite">
+        <header class="manager-header">
+            <button type="button" id="manager-back" class="btn btn-secondary">← Downloader</button>
+            <div class="manager-tabs" role="tablist" aria-label="Download views">
+                <button type="button" class="manager-tab active" data-manager-tab="queue">Queue <span id="manager-queue-count">0</span></button>
+                <button type="button" class="manager-tab" data-manager-tab="history">History</button>
+            </div>
+            <div id="manager-title" class="manager-title">Download Queue</div>
+        </header>
+
+        <div id="queue-panel" class="manager-panel">
+            <div class="manager-toolbar">
+                <p>Items added from the floating extension or playlist appear here.</p>
+                <div class="manager-actions">
+                    <button type="button" id="queue-start" class="btn">Start / Resume</button>
+                    <button type="button" id="queue-pause" class="btn btn-secondary">Pause Queue</button>
+                    <button type="button" id="queue-clear" class="btn btn-secondary">Clear Waiting</button>
+                </div>
+            </div>
+            <div id="queue-list" class="manager-list"></div>
+            <div id="queue-empty" class="empty-state">Your queue is empty.</div>
+        </div>
+
+        <div id="history-panel" class="manager-panel" hidden>
+            <div class="manager-toolbar">
+                <p>Completed downloads are saved here for quick access.</p>
+            </div>
+            <div id="history-list" class="manager-list"></div>
+            <div id="history-empty" class="empty-state">Completed downloads will appear here.</div>
+        </div>
+
+        <div id="playlist-panel" class="manager-panel" hidden>
+            <div class="playlist-toolbar">
+                <div>
+                    <h2 id="playlist-title">Playlist</h2>
+                    <p id="playlist-status">Enter a playlist URL in the downloader and choose Playlist.</p>
+                </div>
+                <div class="playlist-options">
+                    <select id="playlist-format" class="select-field" aria-label="Playlist format">
+                        <option value="video">Video · Best quality</option>
+                        <option value="audio">Audio only</option>
+                    </select>
+                    <label class="checkbox-container"><input type="checkbox" id="playlist-numbering" checked><span>Number titles</span></label>
+                    <button type="button" id="playlist-select-all" class="btn btn-secondary">Select all</button>
+                    <button type="button" id="playlist-select-none" class="btn btn-secondary">Clear selection</button>
+                </div>
+            </div>
+            <div id="playlist-list" class="manager-list"></div>
+            <div id="playlist-empty" class="empty-state">Playlist items will appear here.</div>
+            <div class="playlist-footer">
+                <span id="playlist-selected-count">0 selected</span>
+                <div class="manager-actions">
+                    <button type="button" id="playlist-add-queue" class="btn btn-secondary" disabled>Add to Queue</button>
+                    <button type="button" id="playlist-download-now" class="btn" disabled>Start Downloading</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="dependency-modal" class="app-modal dependency-modal" role="dialog" aria-modal="true" aria-labelledby="dependency-title" aria-describedby="dependency-message" hidden>
+        <div class="app-modal-backdrop" data-dependency-dismiss></div>
+        <div class="dependency-dialog">
+            <header class="dependency-dialog-header">
+                <span class="dependency-dialog-icon" aria-hidden="true">↓</span>
+                <div>
+                    <span class="merge-eyebrow">VIDEO DOWNLOADER</span>
+                    <h2 id="dependency-title">Component required</h2>
+                    <p id="dependency-message"></p>
+                </div>
+            </header>
+            <footer class="dependency-dialog-footer">
+                <button type="button" id="dependency-cancel" class="btn btn-secondary">Not now</button>
+                <button type="button" id="dependency-confirm" class="btn">Download</button>
+            </footer>
+        </div>
+    </section>
+
+    <section id="merge-modal" class="app-modal" role="dialog" aria-modal="true" aria-labelledby="merge-title" hidden>
+        <div class="app-modal-backdrop"></div>
+        <div class="merge-dialog">
+            <header class="merge-dialog-header">
+                <div>
+                    <span class="merge-eyebrow">MEDIA TOOLS</span>
+                    <h2 id="merge-title">Merge Video &amp; Audio</h2>
+                    <p id="merge-description">Combine your video and audio files into one video.</p>
+                </div>
+                <button type="button" id="merge-window-close" class="icon-button" aria-label="Close merge dialog">×</button>
+            </header>
+
+            <div class="merge-mode-tabs" role="tablist" aria-label="Select merge mode">
+                <button type="button" id="btn-merge-av" class="merge-mode-tab active" role="tab" aria-selected="true">
+                    Video + audio
+                </button>
+                <button type="button" id="btn-merge-all" class="merge-mode-tab" role="tab" aria-selected="false">
+                    Video + audio + subtitles
+                </button>
+            </div>
+
+            <div id="merge-feedback" class="merge-feedback" role="status" aria-live="polite" hidden></div>
+
+            <div id="merge-fields" class="merge-fields">
+                <label class="merge-field">
+                    <span>Video file</span>
+                    <div class="merge-path-control">
+                        <input id="merge-video-path" class="input-field" type="text" placeholder="Select a video file" autocomplete="off">
+                        <button type="button" class="btn btn-secondary" data-merge-browse="video">Browse</button>
+                    </div>
+                </label>
+
+                <label id="merge-audio-field" class="merge-field">
+                    <span id="merge-audio-label">Audio file</span>
+                    <div class="merge-path-control">
+                        <input id="merge-audio-path" class="input-field" type="text" placeholder="Select an audio file" autocomplete="off">
+                        <button type="button" class="btn btn-secondary" data-merge-browse="audio">Browse</button>
+                    </div>
+                </label>
+
+                <label id="merge-subtitle-field" class="merge-field" hidden>
+                    <span>Subtitle file</span>
+                    <div class="merge-path-control">
+                        <input id="merge-subtitle-path" class="input-field" type="text" placeholder="Select an SRT or VTT file" autocomplete="off">
+                        <button type="button" class="btn btn-secondary" data-merge-browse="subtitle">Browse</button>
+                    </div>
+                </label>
+
+                <label id="merge-mode-field" class="merge-field" hidden>
+                    <span>Subtitle mode</span>
+                    <select id="merge-subtitle-mode" class="select-field">
+                        <option value="soft">Soft subtitle · selectable in player</option>
+                        <option value="hard">Hard burn · visible in the picture</option>
+                    </select>
+                </label>
+
+                <label class="merge-field">
+                    <span>Output file</span>
+                    <div class="merge-path-control">
+                        <input id="merge-output-path" class="input-field" type="text" placeholder="Choose where to save the result" autocomplete="off">
+                        <button type="button" class="btn btn-secondary" id="merge-browse-output">Browse</button>
+                    </div>
+                </label>
+            </div>
+
+            <div id="merge-running" class="merge-running" hidden>
+                <span class="merge-spinner" aria-hidden="true"></span>
+                <div>
+                    <strong>Merging files</strong>
+                    <span>The operation is running. You can cancel it at any time.</span>
+                </div>
+            </div>
+
+            <footer class="merge-dialog-footer">
+                <button type="button" id="merge-cancel" class="btn btn-secondary">Cancel</button>
+                <button type="button" id="merge-submit" class="btn">Merge</button>
+                <button type="button" id="merge-abort" class="btn btn-danger" hidden>Cancel merge</button>
+                <button type="button" id="merge-dismiss" class="btn" hidden>Done</button>
+            </footer>
+        </div>
+    </section>
+
+    <script src="vendor/hls.min.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
