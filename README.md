@@ -273,6 +273,7 @@ python -m unittest discover -s tests -v
 | `bridge_server.py` | Local authenticated HTTP bridge (`127.0.0.1:8765–8775`) |
 | `ui/` | Desktop UI assets (`index.html`, `app.js`, `style.css`, `vendor/`) |
 | `Browser-Media-Extractor2/` | Companion Manifest V3 Chromium extension (`v2.9`) |
+| `THIRD_PARTY_NOTICES.md` | Third-party licenses, attributions, and legal disclaimer |
 | `VideoDownloader.spec` / `version_info.txt` / `build.ps1` | Reproducible Windows executable build configuration |
 | `.github/workflows/` | Automated CI tests and tagged Windows release builds |
 | `tests/` | Automated unit and integration test suite |
@@ -291,10 +292,12 @@ python -m unittest discover -s tests -v
 
 ---
 
-### Code Signing, Security & License
+### Code Signing, Security, Legal & License
 
 - **Code signing:** Releases are currently **not digitally signed**. Always verify downloads against `SHA256SUMS.txt`.
 - **Security policy:** [SECURITY.md](SECURITY.md) and [Browser-Media-Extractor2/SECURITY.md](Browser-Media-Extractor2/SECURITY.md).
+- **Third-party licenses & legal notices:** See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attributions and licenses of external tools downloaded separately on demand (`yt-dlp` — Unlicense, `FFmpeg` `BtbN` `win64-gpl` build — GPLv3, optional `aria2` — GPLv2+), vendored `hls.js v1.5.18` (Apache-2.0), Python dependencies (`pywebview`, `requests`, `psutil`, `Pillow`, `PyInstaller`, etc.), and `Microsoft Edge WebView2 Runtime`.
+- **Independence & disclaimer:** This project is independent and not affiliated with any of the third-party projects listed above. Users are solely responsible for complying with copyright laws and the terms of service of the sites they access. DRM-protected streams are intentionally not captured or bypassed.
 - **License:** [MIT License](LICENSE) — Copyright (c) 2026 `mohammedjaferalshouha`.
 
 ---
@@ -529,9 +532,15 @@ http://127.0.0.1:8765
 
 ---
 
-### التوقيع الرقمي والترخيص
+### التوقيع الرقمي وإشعارات الأطراف الثالثة والترخيص
 
-الإصدارات غير موقّعة بشهادة رقمية حالياً، ويُرفق ملف البصمات الرقمية مع كل إصدار للتحقق من السلامة. المشروع منشور تحت الرخصة المفتوحة التالية:
+- **التوقيع الرقمي:** الإصدارات غير موقّعة بشهادة رقمية حالياً، ويُرفق ملف البصمات الرقمية مع كل إصدار للتحقق من السلامة.
+- **الأطراف الثالثة والأدوات الخارجية:** يتعامل البرنامج مع أدوات ومكتبات خارجية مستقلة (بما فيها أدوات التحميل والاستخراج والمعالجة المحمّلة بشكل منفصل عند الطلب، ومكتبة تشغيل البث المدمجة، ومكتبات بايثون، ومكوّن تشغيل واجهة الويب من مايكروسوفت). جميع الرخص الرسمية والإشعارات والحقوق موثّقة بالتفصيل في ملف إشعارات الأطراف الثالثة:
+
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+
+- **الاستقلالية وإخلاء المسؤولية:** هذا المشروع مستقل وغير تابع لأي من المشاريع أو الشركات الخارجية المذكورة فيه. تقع على عاتق المستخدم وحده مسؤولية الالتزام بقوانين حقوق النشر وشروط الاستخدام لأي موقع أو خدمة يتعامل معها، ولا يقوم البرنامج أو الإضافة بتجاوز أنظمة الحماية الرقمية.
+- **رخصة المشروع:** المشروع منشور تحت الرخصة المفتوحة التالية:
 
 </div>
 
