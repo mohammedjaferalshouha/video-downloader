@@ -381,6 +381,102 @@ class DownloadRuntimeTests(unittest.TestCase):
             )
             self.assertEqual(small_multi_attempts, [3, 2])
 
+    def test_download_file_dynamic_ranges_work_stealing_and_integrity(self):
+        import threading
+        import time
+        from runtime_utils import download_file_dynamic_ranges
+
+        # Deterministic 4 MiB payload with position-dependent bytes to catch any offset/overlap bug.
+        total_size = 4 * 1024 * 1024
+        payload = bytes((i * 31 + 7) & 0xFF for i in range(total_size))
+        lock = threading.Lock()
+        req_count = 0
+        slow_injected = False
+        statuses = []
+
+        class SlowAwareResponse(FakeResponse):
+            def __init__(self, status_code, headers, body, delay_per_chunk=0.0):
+                super().__init__(status_code, headers, body)
+                self._delay = delay_per_chunk
+
+            def iter_content(self, chunk_size=65536):
+                for offset in range(0, len(self._body), chunk_size):
+                    if self._delay > 0:
+                        time.sleep(self._delay)
+                    yield self._body[offset:offset + chunk_size]
+
+        def fake_get(url, headers=None, stream=True, allow_redirects=True, timeout=None):
+            nonlocal req_count, slow_injected
+            with lock:
+                req_count += 1
+                make_slow = False
+                if not slow_injected and headers.get("Range", "").startswith("bytes=0-"):
+                    slow_injected = True
+                    make_slow = True
+            start_s, end_s = headers["Range"].replace("bytes=", "").split("-")
+            start, end = int(start_s), int(end_s)
+            return SlowAwareResponse(
+                206,
+                headers={"Content-Range": f"bytes {start}-{end}/{total_size}"},
+                body=payload[start:end + 1],
+                delay_per_chunk=0.03 if make_slow else 0.0,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dest = os.path.join(tmp_dir, "dynamic.bin")
+            result = download_file_dynamic_ranges(
+                "https://cdn.example/dynamic.bin",
+                dest,
+                total_size=total_size,
+                connections=4,
+                min_split_size=256 * 1024,
+                request_get=fake_get,
+                status_callback=statuses.append,
+                slow_grace_seconds=0.1,
+                slow_min_fast_bps=64 * 1024,
+            )
+            self.assertEqual(result.size_bytes, total_size)
+            with open(dest, "rb") as handle:
+                self.assertEqual(handle.read(), payload)
+            # Work-stealing/replacement must have issued more requests than the initial 4 segments.
+            self.assertGreater(req_count, 4)
+            self.assertTrue(statuses)
+            self.assertAlmostEqual(statuses[-1]["percentage"], 100.0, places=1)
+            self.assertFalse(os.path.exists(f"{dest}.part"))
+
+    def test_download_file_dynamic_ranges_429_and_cancel(self):
+        from runtime_utils import download_file_dynamic_ranges
+
+        total_size = 2 * 1024 * 1024
+
+        def rl_get(*args, **kwargs):
+            return FakeResponse(429, headers={"Retry-After": "1"}, body=b"")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dest = os.path.join(tmp_dir, "rl.bin")
+            with self.assertRaises(DirectRangeRateLimited):
+                download_file_dynamic_ranges(
+                    "https://cdn.example/rl.bin",
+                    dest,
+                    total_size=total_size,
+                    connections=4,
+                    request_get=rl_get,
+                )
+            self.assertFalse(os.path.exists(f"{dest}.part"))
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dest = os.path.join(tmp_dir, "cancel.bin")
+            with self.assertRaises(DirectRangeCancelled):
+                download_file_dynamic_ranges(
+                    "https://cdn.example/cancel.bin",
+                    dest,
+                    total_size=total_size,
+                    connections=4,
+                    cancel_check=lambda: True,
+                    request_get=rl_get,
+                )
+            self.assertFalse(os.path.exists(f"{dest}.part"))
+
 
 if __name__ == "__main__":
     unittest.main()

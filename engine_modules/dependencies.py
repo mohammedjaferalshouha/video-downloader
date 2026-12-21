@@ -234,6 +234,31 @@ class DependencyManagementMixin:
         except Exception:
             pass
 
+    @staticmethod
+    def _format_dependency_transfer_message(base_message, info):
+        if not isinstance(info, dict):
+            return str(base_message or "Downloading...")
+        speed_bps = float(info.get("speed_bps") or 0.0)
+        if speed_bps >= 1024 * 1024:
+            speed_text = f"{speed_bps / (1024 * 1024):.1f} MB/s"
+        elif speed_bps >= 1024:
+            speed_text = f"{speed_bps / 1024:.0f} KB/s"
+        else:
+            speed_text = f"{int(speed_bps)} B/s"
+        parts = [speed_text]
+        conns = int(info.get("active_connections") or 0)
+        if conns > 0:
+            parts.append(f"{conns} conn")
+        eta = info.get("eta_seconds")
+        if eta is not None:
+            eta_int = max(0, int(eta))
+            if eta_int >= 60:
+                mins, secs = divmod(eta_int, 60)
+                parts.append(f"ETA {mins}m {secs:02d}s")
+            else:
+                parts.append(f"ETA {eta_int}s")
+        return f"{base_message} ({' · '.join(parts)})"
+
     def download_yt_dlp(self):
         progress_window = None
         temp_dest = None
@@ -249,11 +274,18 @@ class DependencyManagementMixin:
                     progress_window, progress_bar, "Downloading yt-dlp...", val
                 )
 
+            def update_status(info):
+                msg = self._format_dependency_transfer_message("Downloading yt-dlp...", info)
+                self.update_progress_window(
+                    progress_window, progress_bar, msg, info.get("percentage", 0)
+                )
+
             download_file(
                 YT_DLP_URL,
                 temp_dest,
                 update_progress,
                 cancel_check=lambda: self._closing,
+                status_callback=update_status,
             )
             if not self.is_standalone_ytdlp(temp_dest):
                 raise RuntimeError("The downloaded yt-dlp file is not a valid standalone executable.")
@@ -295,11 +327,18 @@ class DependencyManagementMixin:
                         progress_window, progress_bar, "Downloading FFmpeg...", val
                     )
 
+                def update_status(info):
+                    msg = self._format_dependency_transfer_message("Downloading FFmpeg...", info)
+                    self.update_progress_window(
+                        progress_window, progress_bar, msg, info.get("percentage", 0)
+                    )
+
                 download_file(
                     FFMPEG_ZIP_URL,
                     zip_path,
                     update_progress,
                     cancel_check=lambda: self._closing,
+                    status_callback=update_status,
                 )
                 self.set_dependency_progress_message("Extracting and installing FFmpeg components...")
 
@@ -373,6 +412,12 @@ class DependencyManagementMixin:
                 ),
                 timeout=60,
                 cancel_check=lambda: self._closing,
+                status_callback=lambda info: self.update_progress_window(
+                    progress_window,
+                    progress_bar,
+                    self._format_dependency_transfer_message("Downloading aria2c...", info),
+                    info.get("percentage", 0),
+                ),
             )
             self.set_dependency_progress_message("Installing aria2c...")
             destination = os.path.join(APP_DIRECTORY, "aria2c.exe")
@@ -482,11 +527,18 @@ class DependencyManagementMixin:
                         progress_window, progress_bar, "Downloading new version...", val
                     )
 
+                def update_status(info):
+                    msg = self._format_dependency_transfer_message("Downloading new version...", info)
+                    self.update_progress_window(
+                        progress_window, progress_bar, msg, info.get("percentage", 0)
+                    )
+
                 download_file(
                     YT_DLP_URL,
                     temp_file,
                     update_progress,
                     cancel_check=lambda: self._closing,
+                    status_callback=update_status,
                 )
                 if not self.is_standalone_ytdlp(temp_file):
                     raise RuntimeError("The downloaded update is not a valid standalone executable.")

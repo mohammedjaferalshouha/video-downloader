@@ -617,7 +617,7 @@ def main():
 
     mark_startup("window_create_begin")
     window = webview.create_window(
-        title="Video Downloader - v2.0",
+        title=f"{APP_NAME} - v{APP_VERSION}",
         url=UI_INDEX_PATH,
         js_api=api,
         width=1040,
