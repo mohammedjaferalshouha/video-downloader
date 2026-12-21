@@ -230,6 +230,157 @@ class DownloadRuntimeTests(unittest.TestCase):
             ("--abort-on-unavailable-fragments",),
         )
 
+    def test_download_file_steps_down_parallel_connections_before_single_stream(self):
+        from download_runtime import DirectRangeError
+        from runtime_utils import download_file
+
+        total_size = 24 * 1024 * 1024
+        attempted_connections = []
+        single_calls = []
+        progress_values = []
+
+        def fake_probe(_url):
+            return {
+                "final_url": "https://cdn.example/final/tool.exe",
+                "size_bytes": total_size,
+                "supports_ranges": True,
+            }
+
+        def fake_range_dl(url, dest, size, connections=8, minimum_range_size=0, cancel_check=None, progress_callback=None, max_attempts=2):
+            self.assertEqual(url, "https://cdn.example/final/tool.exe")
+            self.assertEqual(size, total_size)
+            self.assertEqual(max_attempts, 2)
+            attempted_connections.append(connections)
+            if connections == 8:
+                raise DirectRangeRateLimited(1)
+            if connections == 4:
+                if progress_callback:
+                    progress_callback(total_size // 2, total_size, 0.5)
+                    progress_callback(total_size, total_size, 1.0)
+                with open(dest, "wb") as handle:
+                    handle.write(b"MZok")
+                return dest
+            raise AssertionError(f"Unexpected connection count: {connections}")
+
+        def fake_single_dl(*args, **kwargs):
+            single_calls.append((args, kwargs))
+            raise AssertionError("Single-stream fallback should not run when 4x succeeds")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dest = os.path.join(tmp_dir, "yt-dlp.exe")
+            result = download_file(
+                "https://github.com/example/yt-dlp.exe",
+                dest,
+                progress_callback=progress_values.append,
+                probe_fn=fake_probe,
+                range_downloader=fake_range_dl,
+                single_downloader=fake_single_dl,
+            )
+            self.assertEqual(result, dest)
+            self.assertEqual(attempted_connections, [8, 4])
+            self.assertEqual(single_calls, [])
+            self.assertEqual(progress_values, [50.0, 100.0])
+
+        # Fall through 8 -> 4 -> 2 -> 1 single-stream fallback when all range tiers fail.
+        attempted_connections.clear()
+        single_calls.clear()
+
+        def always_fail_range(url, dest, size, connections=8, **kwargs):
+            attempted_connections.append(connections)
+            raise DirectRangeError(f"failed at {connections}")
+
+        def fake_single_success(url, dest, expected_size=0, cancel_check=None, progress_callback=None):
+            single_calls.append((url, expected_size))
+            if progress_callback:
+                progress_callback(expected_size, expected_size, 1.0)
+            with open(dest, "wb") as handle:
+                handle.write(b"MZfallback")
+            return dest
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dest = os.path.join(tmp_dir, "yt-dlp.exe")
+            download_file(
+                "https://github.com/example/yt-dlp.exe",
+                dest,
+                probe_fn=fake_probe,
+                range_downloader=always_fail_range,
+                single_downloader=fake_single_success,
+            )
+            self.assertEqual(attempted_connections, [8, 4, 2])
+            self.assertEqual(single_calls, [("https://github.com/example/yt-dlp.exe", total_size)])
+
+    def test_download_file_skips_ranges_when_unsupported_or_small_and_honors_cancel(self):
+        from runtime_utils import download_file
+
+        range_calls = []
+        single_calls = []
+
+        def fake_range(*args, **kwargs):
+            range_calls.append(kwargs.get("connections"))
+            raise AssertionError("Range downloader should not run")
+
+        def fake_single(url, dest, expected_size=0, cancel_check=None, progress_callback=None):
+            single_calls.append((url, expected_size))
+            with open(dest, "wb") as handle:
+                handle.write(b"ok")
+            return dest
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dest = os.path.join(tmp_dir, "tool.zip")
+            download_file(
+                "https://example.com/tool.zip",
+                dest,
+                probe_fn=lambda _u: {"final_url": "https://cdn.example/tool.zip", "size_bytes": 10 * 1024 * 1024, "supports_ranges": False},
+                range_downloader=fake_range,
+                single_downloader=fake_single,
+            )
+            download_file(
+                "https://example.com/small.zip",
+                dest,
+                probe_fn=lambda _u: {"final_url": "https://cdn.example/small.zip", "size_bytes": 1024 * 1024, "supports_ranges": True},
+                range_downloader=fake_range,
+                single_downloader=fake_single,
+            )
+            self.assertEqual(range_calls, [])
+            self.assertEqual(len(single_calls), 2)
+
+        # Cancel inside range downloader must abort immediately without stepping down.
+        cancel_attempts = []
+
+        def cancelling_range(url, dest, size, connections=8, **kwargs):
+            cancel_attempts.append(connections)
+            raise DirectRangeCancelled("cancelled")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dest = os.path.join(tmp_dir, "tool.exe")
+            with self.assertRaises(DirectRangeCancelled):
+                download_file(
+                    "https://example.com/tool.exe",
+                    dest,
+                    probe_fn=lambda _u: {"final_url": "https://cdn.example/tool.exe", "size_bytes": 24 * 1024 * 1024, "supports_ranges": True},
+                    range_downloader=cancelling_range,
+                    single_downloader=fake_single,
+                )
+            self.assertEqual(cancel_attempts, [8])
+
+        # Small multi-range file (5 MiB) steps down 3 -> 2 -> 1 without duplicate attempts.
+        small_multi_attempts = []
+
+        def record_range(url, dest, size, connections=8, **kwargs):
+            small_multi_attempts.append(connections)
+            raise DirectRangeRateLimited(0)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dest = os.path.join(tmp_dir, "aria2.zip")
+            download_file(
+                "https://example.com/aria2.zip",
+                dest,
+                probe_fn=lambda _u: {"final_url": "https://cdn.example/aria2.zip", "size_bytes": 5 * 1024 * 1024, "supports_ranges": True},
+                range_downloader=record_range,
+                single_downloader=fake_single,
+            )
+            self.assertEqual(small_multi_attempts, [3, 2])
+
 
 if __name__ == "__main__":
     unittest.main()

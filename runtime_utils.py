@@ -56,18 +56,110 @@ def crop_and_resize_image(image, target_width=280, target_height=210):
     return image.resize((target_width, target_height), Image.Resampling.LANCZOS)
 
 
-def download_file(url, dest, progress_callback=None, timeout=30):
-    with requests.get(url, stream=True, timeout=timeout) as response:
-        response.raise_for_status()
-        total_size = int(response.headers.get("content-length", 0))
-        with open(dest, "wb") as handle:
-            downloaded = 0
-            for chunk in response.iter_content(chunk_size=8192):
-                if chunk:
-                    handle.write(chunk)
-                    downloaded += len(chunk)
-                    if progress_callback and total_size > 0:
-                        progress_callback(downloaded / total_size * 100)
+def download_file(
+    url,
+    dest,
+    progress_callback=None,
+    timeout=30,
+    max_connections=8,
+    minimum_range_size=2 * 1024 * 1024,
+    cancel_check=None,
+    connection_ladder=(8, 4, 2, 1),
+    probe_fn=None,
+    range_downloader=None,
+    single_downloader=None,
+):
+    """Download a file using parallel byte-ranges (stepping down 8->4->2->1) with single-stream fallback."""
+    from download_runtime.direct_ranges import (
+        DirectRangeCancelled,
+        DirectRangeError,
+        DirectRangeRateLimited,
+        download_file_single_stream,
+        download_file_with_ranges,
+        probe_direct_download_metadata,
+    )
+
+    if cancel_check and cancel_check():
+        raise DirectRangeCancelled("Download cancelled by user")
+
+    probe = probe_fn or probe_direct_download_metadata
+    range_dl = range_downloader or download_file_with_ranges
+    single_dl = single_downloader or download_file_single_stream
+    min_range = max(64 * 1024, int(minimum_range_size))
+    cap = max(1, min(16, int(max_connections)))
+
+    def report_progress(downloaded, total, _elapsed=None):
+        if progress_callback and total > 0:
+            progress_callback(min(100.0, max(0.0, (downloaded / total) * 100.0)))
+
+    total_size = 0
+    supports_ranges = False
+    target_url = url
+    try:
+        meta = probe(url)
+        if isinstance(meta, dict):
+            total_size = max(0, int(meta.get("size_bytes") or 0))
+            supports_ranges = bool(meta.get("supports_ranges") and total_size > 0)
+            final_url = str(meta.get("final_url") or "").strip()
+            if final_url:
+                target_url = final_url
+    except DirectRangeCancelled:
+        raise
+    except Exception:
+        total_size = 0
+        supports_ranges = False
+        target_url = url
+
+    if cancel_check and cancel_check():
+        raise DirectRangeCancelled("Download cancelled by user")
+
+    if supports_ranges and total_size > min_range and cap >= 2:
+        max_useful = max(1, (total_size + min_range - 1) // min_range)
+        parallel_tiers = []
+        for candidate in connection_ladder:
+            try:
+                value = int(candidate)
+            except (TypeError, ValueError):
+                continue
+            if value < 2:
+                continue
+            workers = min(cap, max_useful, value)
+            if workers >= 2 and workers not in parallel_tiers:
+                parallel_tiers.append(workers)
+        parallel_tiers.sort(reverse=True)
+
+        for workers in parallel_tiers:
+            if cancel_check and cancel_check():
+                raise DirectRangeCancelled("Download cancelled by user")
+            try:
+                range_dl(
+                    target_url,
+                    dest,
+                    total_size,
+                    connections=workers,
+                    minimum_range_size=min_range,
+                    cancel_check=cancel_check,
+                    progress_callback=report_progress,
+                    max_attempts=2,
+                )
+                return dest
+            except DirectRangeCancelled:
+                raise
+            except (DirectRangeRateLimited, DirectRangeError, OSError):
+                if cancel_check and cancel_check():
+                    raise DirectRangeCancelled("Download cancelled by user")
+                continue
+
+    if cancel_check and cancel_check():
+        raise DirectRangeCancelled("Download cancelled by user")
+
+    single_dl(
+        url,
+        dest,
+        expected_size=total_size,
+        cancel_check=cancel_check,
+        progress_callback=report_progress,
+    )
     return dest
 
 

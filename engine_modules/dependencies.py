@@ -249,7 +249,12 @@ class DependencyManagementMixin:
                     progress_window, progress_bar, "Downloading yt-dlp...", val
                 )
 
-            download_file(YT_DLP_URL, temp_dest, update_progress)
+            download_file(
+                YT_DLP_URL,
+                temp_dest,
+                update_progress,
+                cancel_check=lambda: self._closing,
+            )
             if not self.is_standalone_ytdlp(temp_dest):
                 raise RuntimeError("The downloaded yt-dlp file is not a valid standalone executable.")
             os.replace(temp_dest, dest)
@@ -259,6 +264,8 @@ class DependencyManagementMixin:
             self.save_config()
             self.set_update_status("yt-dlp is up to date", "ready")
             self.log_message(f"✅ Standalone yt-dlp downloaded to {dest}.")
+        except DirectRangeCancelled:
+            self.log_message("⏭️ yt-dlp download cancelled because the app is closing.")
         except Exception as e:
             self.log_message(f"❌ Failed to download yt-dlp: {str(e)}")
             self.notify_user(
@@ -288,7 +295,12 @@ class DependencyManagementMixin:
                         progress_window, progress_bar, "Downloading FFmpeg...", val
                     )
 
-                download_file(FFMPEG_ZIP_URL, zip_path, update_progress)
+                download_file(
+                    FFMPEG_ZIP_URL,
+                    zip_path,
+                    update_progress,
+                    cancel_check=lambda: self._closing,
+                )
                 self.set_dependency_progress_message("Extracting and installing FFmpeg components...")
 
                 with zipfile.ZipFile(zip_path, 'r') as zip_ref:
@@ -320,6 +332,8 @@ class DependencyManagementMixin:
                     "FFmpeg required",
                 )
                 self.log_message("⚠️ FFmpeg not installed. Please install it manually.")
+        except DirectRangeCancelled:
+            self.log_message("⏭️ FFmpeg download cancelled because the app is closing.")
         except Exception as e:
             self.log_message(f"❌ Failed to download FFmpeg: {str(e)}")
             self.notify_user("Could not download FFmpeg. Please install it manually.", "error", "Dependency")
@@ -358,6 +372,7 @@ class DependencyManagementMixin:
                     progress_window, progress_bar, "Downloading aria2c...", value
                 ),
                 timeout=60,
+                cancel_check=lambda: self._closing,
             )
             self.set_dependency_progress_message("Installing aria2c...")
             destination = os.path.join(APP_DIRECTORY, "aria2c.exe")
@@ -375,6 +390,9 @@ class DependencyManagementMixin:
                 os.replace(temporary_destination, destination)
             self.log_message("✅ aria2c installed successfully.")
             return True
+        except DirectRangeCancelled:
+            self.log_message("⏭️ aria2c download cancelled because the app is closing.")
+            return False
         except Exception as error:
             TECHNICAL_LOGGER.warning("Optional aria2 installation failed: %s", error)
             return False
@@ -464,7 +482,12 @@ class DependencyManagementMixin:
                         progress_window, progress_bar, "Downloading new version...", val
                     )
 
-                download_file(YT_DLP_URL, temp_file, update_progress)
+                download_file(
+                    YT_DLP_URL,
+                    temp_file,
+                    update_progress,
+                    cancel_check=lambda: self._closing,
+                )
                 if not self.is_standalone_ytdlp(temp_file):
                     raise RuntimeError("The downloaded update is not a valid standalone executable.")
                 self.set_dependency_progress_message("Installing the yt-dlp update...")
@@ -479,6 +502,8 @@ class DependencyManagementMixin:
                 self.config["last_update_check"] = datetime.now().isoformat()
                 self.save_config()
                 self.notify_user("yt-dlp has been updated to the latest version.", "info", "Update")
+            except DirectRangeCancelled:
+                self.log_message("⏭️ yt-dlp update cancelled because the app is closing.")
             except Exception as e:
                 self.window.after(0, lambda: self.set_update_status("Update failed", "error"))
                 self.log_message(f"❌ Update failed: {str(e)}")
